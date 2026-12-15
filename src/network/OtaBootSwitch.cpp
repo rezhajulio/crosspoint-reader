@@ -2,6 +2,7 @@
 
 #include <Logging.h>
 #include <esp_rom_crc.h>
+#include <esp_ota_ops.h>
 #include <spi_flash_mmap.h>
 #include <string.h>
 
@@ -80,6 +81,42 @@ bool switchTo(const esp_partition_t* dest, uint32_t otaState) {
 
   LOG_INF("BOOT", "otadata: wrote slot=%d seq=%u crc=0x%08x -> %s", targetSlot, static_cast<unsigned>(newSeq),
           static_cast<unsigned>(next.crc), dest->label);
+  return true;
+}
+
+
+namespace {
+// esp_app_desc_t sits at image offset 0x20: magic 0xABCD5432, version[32]
+// at +16, project_name[32] at +48. Same probe the Switch firmware menu uses.
+bool readProjectName(const esp_partition_t* part, char* out, size_t cap) {
+  uint8_t header[0x20 + 80] = {};
+  if (!part || esp_partition_read(part, 0, header, sizeof(header)) != ESP_OK || header[0] != 0xE9) return false;
+  uint32_t descMagic = 0;
+  memcpy(&descMagic, header + 0x20, sizeof(descMagic));
+  if (descMagic != 0xABCD5432u) return false;
+  char name[33] = {};
+  memcpy(name, header + 0x20 + 48, 32);
+  if (name[0] == '\0' || name[0] == static_cast<char>(0xFF)) return false;
+  if (out && cap) {
+    strncpy(out, name, cap - 1);
+    out[cap - 1] = '\0';
+  }
+  return true;
+}
+}  // namespace
+
+bool slotHoldsForeignFirmware(const esp_partition_t* dest, char* nameOut, size_t nameCap) {
+  char destName[33] = {};
+  if (!readProjectName(dest, destName, sizeof(destName))) return false;
+  char ownName[33] = {};
+  if (readProjectName(esp_ota_get_running_partition(), ownName, sizeof(ownName)) &&
+      strcmp(destName, ownName) == 0) {
+    return false;
+  }
+  if (nameOut && nameCap) {
+    strncpy(nameOut, destName, nameCap - 1);
+    nameOut[nameCap - 1] = '\0';
+  }
   return true;
 }
 

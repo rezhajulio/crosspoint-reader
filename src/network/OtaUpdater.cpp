@@ -1,5 +1,7 @@
 #include "OtaUpdater.h"
 
+#include "network/OtaBootSwitch.h"
+
 // clang-format off
 // HttpDownloader.h pulls Arduino/SdFat, whose macros collide with lwip's
 // ip4_addr.h unless seen first. Pin this order; clang-format would otherwise sort
@@ -150,6 +152,12 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback onProgres
   if (!updatePartition) {
     LOG_ERR("OTA", "No OTA partition available");
     return INTERNAL_UPDATE_ERROR;
+  }
+  // Dual boot: never overwrite a neighbour firmware in the other slot.
+  char foreignName[33] = {};
+  if (ota_boot::slotHoldsForeignFirmware(updatePartition, foreignName, sizeof(foreignName))) {
+    LOG_ERR("OTA", "update refused: slot %s holds foreign firmware '%s'", updatePartition->label, foreignName);
+    return FOREIGN_SLOT_ERROR;
   }
 
   esp_ota_handle_t otaHandle = 0;

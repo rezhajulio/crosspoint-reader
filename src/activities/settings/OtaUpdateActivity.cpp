@@ -206,7 +206,9 @@ void OtaUpdateActivity::runUpdateInstall() {
     LOG_DBG("OTA", "Update failed: %d", res);
     {
       RenderLock lock(*this);
-      failedDetail = res == OtaUpdater::WRONG_DEVICE_ERROR ? tr(STR_FIRMWARE_WRONG_DEVICE) : nullptr;
+      failedDetail = res == OtaUpdater::WRONG_DEVICE_ERROR    ? tr(STR_FIRMWARE_WRONG_DEVICE)
+                     : res == OtaUpdater::FOREIGN_SLOT_ERROR ? tr(STR_UPDATE_FOREIGN_SLOT)
+                                                              : nullptr;
       state = FAILED;
     }
     requestUpdate();

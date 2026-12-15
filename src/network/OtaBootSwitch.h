@@ -44,4 +44,13 @@ uint32_t computeSeqCrc(uint32_t seq);
 // bounce back when that firmware never marks itself valid.
 bool switchTo(const esp_partition_t* dest, uint32_t otaState = kOtaImgNew);
 
+// Dual-boot guard for self-update paths: true when `dest` already holds a
+// valid app image whose descriptor project name differs from the running
+// firmware's (e.g. Muse Gadget in app1 while CrossPoint runs from app0).
+// Writing an update there would destroy the neighbour firmware, so callers
+// must refuse. Empty/invalid/same-project slots return false, keeping stock
+// single-boot update behaviour unchanged. On true, the foreign project name
+// is copied into `nameOut` when provided.
+bool slotHoldsForeignFirmware(const esp_partition_t* dest, char* nameOut = nullptr, size_t nameCap = 0);
+
 }  // namespace ota_boot

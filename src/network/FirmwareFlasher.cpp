@@ -55,6 +55,8 @@ const char* resultName(Result r) {
       return "BAD_SIZE";
     case Result::NO_PARTITION:
       return "NO_PARTITION";
+    case Result::FOREIGN_SLOT:
+      return "FOREIGN_SLOT";
     case Result::OOM:
       return "OOM";
     case Result::READ_FAIL:
@@ -280,6 +282,12 @@ Result flashFromSdPath(const char* sdPath, ProgressCb onProgress, void* ctx, boo
   if (!dest) {
     LOG_ERR("FLASH", "no next-update partition");
     return Result::NO_PARTITION;
+  }
+  // Dual boot: never overwrite a neighbour firmware in the other slot.
+  char foreignName[33] = {};
+  if (ota_boot::slotHoldsForeignFirmware(dest, foreignName, sizeof(foreignName))) {
+    LOG_ERR("FLASH", "flash refused: slot %s holds foreign firmware '%s'", dest->label, foreignName);
+    return Result::FOREIGN_SLOT;
   }
 
   // When the caller already ran validateImageFile() against this same partition

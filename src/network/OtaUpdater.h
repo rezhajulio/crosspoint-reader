@@ -22,6 +22,7 @@ class OtaUpdater {
     INTERNAL_UPDATE_ERROR,
     OOM_ERROR,
     WRONG_DEVICE_ERROR,
+    FOREIGN_SLOT_ERROR,  // other slot holds a different firmware (dual boot)
   };
 
   size_t getProcessedSize() const { return processedSize; }

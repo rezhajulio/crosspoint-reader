@@ -1,0 +1,11 @@
+# reTerminal Sticky dual-boot layout: identical to partitions.csv except the
+# former coredump slot is muse_nvs, Muse Gadget's private NVS when it shares
+# the device (app1) with CrossPoint (app0). The CrossPoint bootloader is
+# configured for 16 MB flash, so no partition may exceed 0x1000000.
+# Name,   Type, SubType, Offset,  Size,    Flags
+nvs,      data, nvs,     0x9000,  0x5000,
+otadata,  data, ota,     0xe000,  0x2000,
+app0,     app,  ota_0,   0x10000, 0x640000,
+app1,     app,  ota_1,   0x650000,0x640000,
+spiffs,   data, spiffs,  0xc90000,0x360000,
+muse_nvs, data, nvs,     0xFF0000,0x10000,
