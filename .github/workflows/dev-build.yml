@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-sticky:
@@ -73,6 +73,8 @@ jobs:
           short_sha="${GITHUB_SHA::7}"
           echo "short_sha=${short_sha}" >> "$GITHUB_OUTPUT"
           cp .pio/build/sticky/firmware.bin "firmware-sticky-${short_sha}.bin"
+          cp "firmware-sticky-${short_sha}.bin" crosspoint-sticky-dev.bin
+          sha256sum "firmware-sticky-${short_sha}.bin" crosspoint-sticky-dev.bin | tee SHA256SUMS.txt
           ls -lh "firmware-sticky-${short_sha}.bin"
 
       - name: Upload firmware artifact
@@ -81,3 +83,30 @@ jobs:
           name: firmware-sticky-${{ steps.artifact.outputs.short_sha }}
           path: firmware-sticky-${{ steps.artifact.outputs.short_sha }}.bin
           if-no-files-found: error
+
+      # Rolling prerelease with the raw .bin (not the artifact zip, which
+      # must never be flashed). Replaced on every dev push.
+      - name: Publish dev-latest prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          short_sha="${{ steps.artifact.outputs.short_sha }}"
+          cat > release-notes.md <<NOTES
+          Rolling dev build of the CrossPoint fork (Sticky, dual boot with Muse).
+          Commit: ${GITHUB_SHA}
+
+          Flash the raw .bin app-only to app0 (0x10000), baud 230400:
+
+              esptool --chip esp32s3 -p PORT -b 230400 write-flash 0x10000 crosspoint-sticky-dev.bin
+
+          Do NOT flash the CI artifact zip; download the .bin asset from this release.
+          OTA update from the device is guard-blocked in dual boot (it would
+          overwrite the Muse slot); update by flashing this .bin manually.
+          NOTES
+          gh release delete dev-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create dev-latest \
+            "firmware-sticky-${short_sha}.bin" crosspoint-sticky-dev.bin SHA256SUMS.txt \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "CrossPoint Sticky dev (${short_sha})" \
+            --notes-file release-notes.md
