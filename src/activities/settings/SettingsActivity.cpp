@@ -9,6 +9,8 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <WiFi.h>
+#include <esp_ota_ops.h>
+#include <esp_system.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -40,6 +42,7 @@
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
+#include "network/OtaBootSwitch.h"
 #include "util/PluginEvents.h"
 
 namespace fui = freeink::ui;
@@ -102,7 +105,45 @@ bool belongsToControlsGroup(const SettingInfo& setting, ControlsGroup group) {
 }
 
 // Device-only action rows added per section, beyond the shared list.
-constexpr size_t EXTRA_ROWS_PER_SECTION = 6;
+constexpr size_t EXTRA_ROWS_PER_SECTION = 7;
+
+// Dual boot: the other OTA slot may hold a different firmware (e.g. Muse
+// Gadget on the Sticky). Returns that partition and its app-descriptor
+// project name, or nullptr when the slot is empty/invalid. Cached: slot
+// contents cannot change while this firmware runs.
+const esp_partition_t* otherFirmwareSlot(std::string& projectName) {
+  static const esp_partition_t* cachedSlot = nullptr;
+  static std::string cachedName;
+  static bool probed = false;
+  if (!probed) {
+    probed = true;
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    if (running) {
+      const auto otherSubtype = running->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0
+                                    ? ESP_PARTITION_SUBTYPE_APP_OTA_1
+                                    : ESP_PARTITION_SUBTYPE_APP_OTA_0;
+      const esp_partition_t* other =
+          esp_partition_find_first(ESP_PARTITION_TYPE_APP, otherSubtype, nullptr);
+      // Image header magic 0xE9 at 0; esp_app_desc_t at 0x20 with magic
+      // 0xABCD5432, version[32] at +16, project_name[32] at +48.
+      uint8_t header[0x20 + 80] = {};
+      if (other && esp_partition_read(other, 0, header, sizeof(header)) == ESP_OK && header[0] == 0xE9) {
+        uint32_t descMagic = 0;
+        std::memcpy(&descMagic, header + 0x20, sizeof(descMagic));
+        if (descMagic == 0xABCD5432u) {
+          char name[33] = {};
+          std::memcpy(name, header + 0x20 + 48, 32);
+          if (name[0] != '\0' && name[0] != static_cast<char>(0xFF)) {
+            cachedSlot = other;
+            cachedName = name;
+          }
+        }
+      }
+    }
+  }
+  projectName = cachedName;
+  return cachedSlot;
+}
 }  // namespace
 
 void SettingsActivity::rebuildSettings() {
@@ -211,6 +252,13 @@ void SettingsActivity::rebuildSettings() {
   if (!BoardConfig::isPicco()) {
     addAction(SettingsSection::General, StrId::STR_CHECK_UPDATES, SettingAction::CheckForUpdates);
     addAction(SettingsSection::General, StrId::STR_SD_FIRMWARE_UPDATE, SettingAction::SdFirmwareUpdate);
+  }
+  // Dual boot: only offered when the other OTA slot holds a valid app.
+  {
+    std::string otherName;
+    if (otherFirmwareSlot(otherName)) {
+      addAction(SettingsSection::General, StrId::STR_SWITCH_FIRMWARE, SettingAction::SwitchFirmware);
+    }
   }
   addAction(SettingsSection::General, StrId::STR_ABOUT, SettingAction::About);
   rebuildRowItems();
@@ -473,6 +521,26 @@ void SettingsActivity::toggleSelectedSetting() {
       case SettingAction::SdFirmwareUpdate:
         startActivityForResult(std::make_unique<SdFirmwareUpdateActivity>(renderer, mappedInput), resultHandler);
         break;
+      case SettingAction::SwitchFirmware: {
+        std::string otherName;
+        const esp_partition_t* other = otherFirmwareSlot(otherName);
+        if (!other) break;
+        char prompt[128];
+        snprintf(prompt, sizeof(prompt), tr(STR_SWITCH_FIRMWARE_PROMPT), otherName.c_str());
+        const char* const options[] = {tr(STR_CANCEL), tr(STR_CONFIRM)};
+        optionPopup.showMessage(tr(STR_SWITCH_FIRMWARE), prompt, options, 2, 0, [this, other](int selection) {
+          if (selection != 1) return;
+          // UNDEFINED, not NEW: the neighbour firmware is already installed
+          // and may never mark itself valid for rollback purposes.
+          if (ota_boot::switchTo(other, ota_boot::kOtaImgUndefined)) {
+            esp_restart();
+          }
+          const char* const done[] = {tr(STR_OK_BUTTON)};
+          optionPopup.showMessage(tr(STR_SWITCH_FIRMWARE), tr(STR_ERROR_GENERAL_FAILURE), done, 1, 0, nullptr);
+          redrawPopupBackground = true;
+        });
+        break;
+      }
       case SettingAction::DownloadFonts:
         startActivityForResult(std::make_unique<FontDownloadActivity>(renderer, mappedInput),
                                [this](const ActivityResult&) {
@@ -654,6 +722,11 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) {
     return name[0] == '\0' ? tr(STR_DEFAULT_VALUE) : name;
   }
   if (setting.action == SettingAction::Plugins) return SETTINGS.pluginsEnabled ? tr(STR_ENABLED) : tr(STR_DISABLED);
+  if (setting.action == SettingAction::SwitchFirmware) {
+    std::string otherName;
+    otherFirmwareSlot(otherName);
+    return otherName;
+  }
   if (setting.type == SettingType::ENUM && setting.valuePtr != nullptr) {
     // Guard like the valueGetter branch below: a corrupt/migrated settings
     // byte must not index past the enum table.

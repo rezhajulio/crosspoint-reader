@@ -430,6 +430,8 @@ STR_KB_HINT_UPPER_SECONDARY: "Tahan SELECT untuk HURUF BESAR atau karakter sekun
 STR_KB_HINT_LOWER_SECONDARY: "Tahan SELECT untuk huruf kecil atau karakter sekunder"
 STR_KB_HINT_URL_SNIPPETS: "Tekan URL untuk cuplikan"
 STR_SD_FIRMWARE_UPDATE: "Pembaruan Firmware Kartu SD"
+STR_SWITCH_FIRMWARE: "Pindah Firmware"
+STR_SWITCH_FIRMWARE_PROMPT: "Restart ke %s?"
 STR_SELECT_FIRMWARE_FILE: "Pilih berkas firmware (.bin)"
 STR_NO_BIN_FILES: "Tidak ada berkas .bin ditemukan"
 STR_VALIDATING_FIRMWARE: "Memvalidasi firmware..."

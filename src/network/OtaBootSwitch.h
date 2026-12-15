@@ -24,7 +24,8 @@ struct __attribute__((packed)) SelectEntry {
 };
 static_assert(sizeof(SelectEntry) == 32, "SelectEntry must be 32 bytes");
 
-constexpr uint32_t kOtaImgNew = 0;      // ESP_OTA_IMG_NEW
+constexpr uint32_t kOtaImgNew = 0;           // ESP_OTA_IMG_NEW
+constexpr uint32_t kOtaImgUndefined = 0xFFFFFFFFu;  // ESP_OTA_IMG_UNDEFINED
 constexpr uint32_t kOtaImgInvalid = 3;  // ESP_OTA_IMG_INVALID
 constexpr uint32_t kOtaImgAborted = 4;  // ESP_OTA_IMG_ABORTED
 constexpr size_t kOtaSeqCrcLen = 4;
@@ -37,7 +38,10 @@ uint32_t computeSeqCrc(uint32_t seq);
 // esp_image_verify call. The bytes in `dest` must already be a valid app image
 // (e.g. patch_firmware_image.py output) — caller is responsible for that.
 //
-// Returns true on success.
-bool switchTo(const esp_partition_t* dest);
+// Returns true on success. `otaState` defaults to NEW (freshly flashed
+// firmware on trial); pass kOtaImgUndefined when switching to an already
+// installed neighbour firmware, so a rollback-enabled bootloader does not
+// bounce back when that firmware never marks itself valid.
+bool switchTo(const esp_partition_t* dest, uint32_t otaState = kOtaImgNew);
 
 }  // namespace ota_boot
